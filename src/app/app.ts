@@ -8,7 +8,7 @@ import {
   ViewChild,
 } from '@angular/core';
 import { NgOptimizedImage } from '@angular/common';
-import { createWorkspaceEffects } from './workspace-effects';
+import { createWorkspaceEffects, type EyeReadout } from './workspace-effects';
 
 type ThemeName = 'black' | 'violet' | 'green' | 'amber' | 'blue' | 'light';
 type ThemeOption = { name: ThemeName; swatch: string };
@@ -25,6 +25,33 @@ type ProjectInfoLine = {
   value: string;
   href?: string;
 };
+
+type GitHubRepositoryStats = {
+  stars: number;
+  forks: number;
+  watchers: number;
+  openIssues: number;
+};
+
+type GitHubProfileStats = {
+  publicRepos: number;
+  followers: number;
+  following: number;
+};
+
+type AboutSeries = 'technology' | 'creativity' | 'people';
+
+type GitHubStatsState =
+  | { status: 'idle' }
+  | { status: 'loading'; projectId: string }
+  | { status: 'ready'; projectId: string; stats: GitHubRepositoryStats }
+  | { status: 'unavailable'; projectId: string; message: string };
+
+type GitHubProfileStatsState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; stats: GitHubProfileStats }
+  | { status: 'unavailable'; message: string };
 
 type ProjectPreview = {
   src: string;
@@ -69,6 +96,64 @@ type Certificate = {
   title: string;
   file: string;
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function parseGitHubRepositoryStats(payload: unknown): GitHubRepositoryStats | null {
+  if (
+    !isRecord(payload) ||
+    !isFiniteNumber(payload['stargazers_count']) ||
+    !isFiniteNumber(payload['forks_count']) ||
+    !isFiniteNumber(payload['subscribers_count']) ||
+    !isFiniteNumber(payload['open_issues_count'])
+  ) {
+    return null;
+  }
+
+  return {
+    stars: payload['stargazers_count'],
+    forks: payload['forks_count'],
+    watchers: payload['subscribers_count'],
+    openIssues: payload['open_issues_count'],
+  };
+}
+
+function parseGitHubProfileStats(payload: unknown): GitHubProfileStats | null {
+  if (
+    !isRecord(payload) ||
+    !isFiniteNumber(payload['public_repos']) ||
+    !isFiniteNumber(payload['followers']) ||
+    !isFiniteNumber(payload['following'])
+  ) {
+    return null;
+  }
+
+  return {
+    publicRepos: payload['public_repos'],
+    followers: payload['followers'],
+    following: payload['following'],
+  };
+}
+
+function getGitHubRepositoryApiUrl(repositoryUrl: string): string | null {
+  try {
+    const url = new URL(repositoryUrl);
+    const [owner, repository] = url.pathname.split('/').filter(Boolean);
+    if (url.hostname !== 'github.com' || !owner || !repository) {
+      return null;
+    }
+
+    return `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`;
+  } catch {
+    return null;
+  }
+}
 
 const WHEEL_CONFIG = {
   cardWidth: 150,
@@ -157,6 +242,14 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly terminalHistory = signal<string[]>([]);
   protected readonly terminalHistoryIndex = signal<number | null>(null);
   protected readonly terminalEntries = signal<TerminalEntry[]>([]);
+  protected readonly githubStatsState = signal<GitHubStatsState>({ status: 'idle' });
+  protected readonly githubProfileStatsState = signal<GitHubProfileStatsState>({ status: 'idle' });
+  protected readonly eyeReadout = signal<EyeReadout | null>(null);
+  protected readonly wormAwake = signal(false);
+  protected readonly aboutSeries: AboutSeries[] = ['technology', 'creativity', 'people'];
+  protected readonly visibleAboutSeries = signal<AboutSeries[]>(['technology', 'creativity', 'people']);
+  protected readonly focusedAboutSeries = signal<AboutSeries | null>(null);
+  protected readonly aboutPlotPointer = signal<{ x: number; y: number } | null>(null);
   protected readonly projectData: PortfolioProject[] = [
     {
       id: 'about-me',
@@ -529,6 +622,13 @@ export class App implements AfterViewInit, OnDestroy {
 
   private wheelResizeObserver: ResizeObserver | null = null;
   private workspaceEffects: ReturnType<typeof createWorkspaceEffects> | null = null;
+  private readonly githubRepositoryStatsCache = new Map<string, GitHubRepositoryStats>();
+  private githubProfileStatsCache: GitHubProfileStats | null = null;
+  private githubRepositoryStatsController: AbortController | null = null;
+  private githubProfileStatsController: AbortController | null = null;
+  private githubRepositoryStatsRequestId = 0;
+  private githubProfileStatsRequestId = 0;
+  private eyeReadoutTimer: number | null = null;
   private terminalTypingTimer: number | null = null;
   private typingTargetFrame: number | null = null;
   private terminalTypingQueue: TerminalEntry[] = [];
@@ -591,6 +691,9 @@ export class App implements AfterViewInit, OnDestroy {
     const themeRoot = document.querySelector<HTMLElement>('app-root');
     if (overlay && eyeFrame && handsFrame && eyeHost && desk && deskHost && wheelHost && themeRoot) {
       this.workspaceEffects = createWorkspaceEffects({ overlay, eyeFrame, handsFrame, eyeHost, desk, deskHost, wheelHost, themeRoot });
+      this.eyeReadoutTimer = window.setInterval(() => {
+        this.eyeReadout.set(this.workspaceEffects?.getEyeReadout() ?? null);
+      }, 120);
     }
     this.wheelDebug.set(new URLSearchParams(window.location.search).get('debug') === '1');
     if (this.wheelDebug()) {
@@ -613,6 +716,11 @@ export class App implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.wheelAnimationFrame !== 0) {
       window.cancelAnimationFrame(this.wheelAnimationFrame);
+    }
+    this.githubRepositoryStatsController?.abort();
+    this.githubProfileStatsController?.abort();
+    if (this.eyeReadoutTimer !== null) {
+      window.clearInterval(this.eyeReadoutTimer);
     }
     this.workspaceEffects?.destroy();
     this.wheelResizeObserver?.disconnect();
@@ -1032,6 +1140,9 @@ export class App implements AfterViewInit, OnDestroy {
       this.drawWheelInk();
     }
     this.selectedProject.set(project);
+    if (this.projectPane) {
+      this.projectPane.nativeElement.scrollTop = 0;
+    }
     this.mobileProjectMenuOpen.set(false);
     this.previewIndex.set(0);
     this.lightboxOpen.set(false);
@@ -1057,6 +1168,171 @@ export class App implements AfterViewInit, OnDestroy {
       project.id === 'about-me' ? [] : this.getProjectTerminalEntries(project),
       true,
     );
+    if (project.id === 'about-me') {
+      this.githubRepositoryStatsController?.abort();
+      this.githubStatsState.set({ status: 'idle' });
+      this.loadGitHubProfileStats();
+    } else {
+      this.loadGitHubRepositoryStats(project);
+    }
+  }
+
+  protected retryGitHubRepositoryStats(): void {
+    this.loadGitHubRepositoryStats(this.selectedProject());
+  }
+
+  protected retryGitHubProfileStats(): void {
+    this.githubProfileStatsCache = null;
+    this.loadGitHubProfileStats();
+  }
+
+  protected toggleWorm(): void {
+    const awake = !this.wormAwake();
+    this.wormAwake.set(awake);
+    this.workspaceEffects?.setWormAwake(awake);
+  }
+
+  protected isAboutSeriesVisible(series: AboutSeries): boolean {
+    return this.visibleAboutSeries().includes(series);
+  }
+
+  protected toggleAboutSeries(series: AboutSeries): void {
+    this.visibleAboutSeries.update((visible) => {
+      if (visible.includes(series)) {
+        return visible.length > 1 ? visible.filter((item) => item !== series) : visible;
+      }
+      return [...visible, series];
+    });
+  }
+
+  protected setFocusedAboutSeries(series: AboutSeries | null): void {
+    this.focusedAboutSeries.set(series);
+  }
+
+  protected onAboutPlotPointerMove(event: PointerEvent): void {
+    if (!(event.currentTarget instanceof SVGSVGElement)) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    this.aboutPlotPointer.set({
+      x: Number((((event.clientX - bounds.left) / bounds.width) * 520).toFixed(1)),
+      y: Number((((event.clientY - bounds.top) / bounds.height) * 180).toFixed(1)),
+    });
+  }
+
+  protected resetAboutPlotPointer(): void {
+    this.aboutPlotPointer.set(null);
+  }
+
+  private loadGitHubRepositoryStats(project: PortfolioProject): void {
+    const repositoryUrl = project.repositoryUrl;
+    if (!repositoryUrl) {
+      this.githubRepositoryStatsController?.abort();
+      this.githubStatsState.set({ status: 'idle' });
+      return;
+    }
+
+    const cachedStats = this.githubRepositoryStatsCache.get(repositoryUrl);
+    if (cachedStats) {
+      this.githubStatsState.set({ status: 'ready', projectId: project.id, stats: cachedStats });
+      return;
+    }
+
+    const currentStatsState = this.githubStatsState();
+    if (currentStatsState.status === 'loading' && currentStatsState.projectId === project.id) {
+      return;
+    }
+
+    this.githubRepositoryStatsController?.abort();
+    const controller = new AbortController();
+    const requestId = ++this.githubRepositoryStatsRequestId;
+    this.githubRepositoryStatsController = controller;
+    this.githubStatsState.set({ status: 'loading', projectId: project.id });
+
+    const endpoint = getGitHubRepositoryApiUrl(repositoryUrl);
+    if (!endpoint) {
+      const error = new Error(`Invalid GitHub repository URL: ${repositoryUrl}`);
+      console.error('Unable to load public GitHub repository stats.', error);
+      this.githubStatsState.set({ status: 'unavailable', projectId: project.id, message: error.message });
+      return;
+    }
+
+    void (async () => {
+      try {
+        const response = await fetch(endpoint, {
+          headers: { Accept: 'application/vnd.github+json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(`GitHub API request failed (${response.status} ${response.statusText}).`);
+        }
+
+        const stats = parseGitHubRepositoryStats(await response.json());
+        if (!stats) {
+          throw new Error('GitHub API returned an unexpected repository statistics response.');
+        }
+
+        this.githubRepositoryStatsCache.set(repositoryUrl, stats);
+        if (requestId === this.githubRepositoryStatsRequestId && this.selectedProject().id === project.id) {
+          this.githubStatsState.set({ status: 'ready', projectId: project.id, stats });
+        }
+      } catch (error) {
+        if (controller.signal.aborted || requestId !== this.githubRepositoryStatsRequestId) {
+          return;
+        }
+
+        const message = error instanceof Error ? error.message : 'Unexpected GitHub API error.';
+        console.error(`Unable to load GitHub stats for ${project.title}.`, error);
+        this.githubStatsState.set({ status: 'unavailable', projectId: project.id, message });
+      }
+    })();
+  }
+
+  private loadGitHubProfileStats(): void {
+    const currentState = this.githubProfileStatsState();
+    if (currentState.status === 'ready' || currentState.status === 'loading') {
+      return;
+    }
+
+    if (this.githubProfileStatsCache) {
+      this.githubProfileStatsState.set({ status: 'ready', stats: this.githubProfileStatsCache });
+      return;
+    }
+
+    this.githubProfileStatsController?.abort();
+    const controller = new AbortController();
+    const requestId = ++this.githubProfileStatsRequestId;
+    this.githubProfileStatsController = controller;
+    this.githubProfileStatsState.set({ status: 'loading' });
+
+    void (async () => {
+      try {
+        const response = await fetch('https://api.github.com/users/shokomori', {
+          headers: { Accept: 'application/vnd.github+json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(`GitHub API request failed (${response.status} ${response.statusText}).`);
+        }
+
+        const stats = parseGitHubProfileStats(await response.json());
+        if (!stats) {
+          throw new Error('GitHub API returned an unexpected profile statistics response.');
+        }
+
+        this.githubProfileStatsCache = stats;
+        if (requestId === this.githubProfileStatsRequestId) {
+          this.githubProfileStatsState.set({ status: 'ready', stats });
+        }
+      } catch (error) {
+        if (controller.signal.aborted || requestId !== this.githubProfileStatsRequestId) {
+          return;
+        }
+
+        const message = error instanceof Error ? error.message : 'Unexpected GitHub API error.';
+        console.error('Unable to load public GitHub profile stats.', error);
+        this.githubProfileStatsState.set({ status: 'unavailable', message });
+      }
+    })();
   }
 
   protected navigateProject(direction: number, moveFocus = false): void {

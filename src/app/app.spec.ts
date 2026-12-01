@@ -1,13 +1,25 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { afterEach, vi } from 'vitest';
 import { App } from './app';
 
 describe('App workspace interactions', () => {
   beforeEach(async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const isProfileRequest = String(input).includes('/users/');
+      const payload = isProfileRequest
+        ? { public_repos: 13, followers: 42, following: 21 }
+        : { stargazers_count: 7, forks_count: 3, subscribers_count: 2, open_issues_count: 1 };
+      return new Response(JSON.stringify(payload), { status: 200 });
+    }));
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideZonelessChangeDetection()],
     }).compileComponents();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   function createWorkspace() {
@@ -90,17 +102,25 @@ describe('App workspace interactions', () => {
     expect(selectedProject(element)).toBe('ABOUT ME');
     expect(normalizedText(element.querySelector('.about-panel'))).toContain("Hello, I'm Masato Martin.");
     expect(normalizedText(element.querySelector('.about-panel'))).toContain('Somewhere between code and creativity');
+    expect(element.querySelector('main.stage')?.classList.contains('is-about-landing')).toBe(true);
+    expect(element.querySelector('.desk .hands-frame')?.getAttribute('title')).toBe('Animated keyboard hands');
+    const eyeHost = element.querySelector<HTMLElement>('.eye-host');
+    expect(eyeHost).not.toBeNull();
+    expect(eyeHost && window.getComputedStyle(eyeHost).display).not.toBe('none');
+    expect(element.querySelector('.tracking-line')).not.toBeNull();
 
     element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="VoxFilter"]')?.click();
     element.querySelector<HTMLButtonElement>('.theme-option[data-theme="violet"]')?.click();
     fixture.detectChanges();
     expect(selectedProject(element)).toBe('VoxFilter');
+    expect(element.querySelector('main.stage')?.classList.contains('is-about-landing')).toBe(false);
     expect(element.getAttribute('data-theme')).toBe('violet');
     expect(element.querySelector('.portfolio-intro')).toBeNull();
 
     element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="ABOUT ME"]')?.click();
     fixture.detectChanges();
     expect(selectedProject(element)).toBe('ABOUT ME');
+    expect(element.querySelector('main.stage')?.classList.contains('is-about-landing')).toBe(true);
     expect(element.querySelector('.about-link-list a[href="https://github.com/shokomori"]')).not.toBeNull();
     expect(element.querySelector('.about-link-list button')?.textContent).toContain('curriculum vitae');
     expect(window.location.pathname).toBe(landingPath);
@@ -123,6 +143,97 @@ describe('App workspace interactions', () => {
     expect(element.querySelector('.theme-option[data-theme="blue"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(element.querySelector('.theme-current')?.textContent?.trim()).toBe('blue');
 
+    fixture.destroy();
+  });
+
+  it('shows public GitHub profile and selected repository statistics', async () => {
+    const { fixture, element } = createWorkspace();
+    const deadline = Date.now() + 2000;
+    while (!element.querySelector('.about-github-stats dl') && Date.now() < deadline) {
+      fixture.detectChanges();
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 10));
+    }
+
+    expect(normalizedText(element.querySelector('.about-github-stats'))).toContain('13');
+    expect(normalizedText(element.querySelector('.about-github-stats'))).toContain('42');
+
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    const repositoryDeadline = Date.now() + 2000;
+    while (!element.querySelector('.project-github-stats dl') && Date.now() < repositoryDeadline) {
+      fixture.detectChanges();
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 10));
+    }
+    fixture.detectChanges();
+
+    const repositoryStats = Array.from(
+      element.querySelectorAll<HTMLElement>('.project-github-stats dl div'),
+      (stat) => normalizedText(stat),
+    );
+    expect(repositoryStats).toEqual(['STARS7', 'FORKS3', 'WATCHERS2', 'ISSUES + PRS1']);
+    expect(element.querySelector('.project-github-stats a[href="https://github.com/shokomori/Lorekeeper"]')).not.toBeNull();
+
+    fixture.destroy();
+  });
+
+  it('lets visitors inspect About chart lines and wake the worm', () => {
+    const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.intro-skip')?.click();
+    fixture.detectChanges();
+
+    expect(element.querySelectorAll('.about-plot-legend button').length).toBe(3);
+    const creativityToggle = element.querySelector<HTMLButtonElement>(
+      '.about-plot-legend button[data-series="creativity"]',
+    );
+    expect(creativityToggle?.getAttribute('aria-pressed')).toBe('true');
+    creativityToggle?.click();
+    fixture.detectChanges();
+    expect(creativityToggle?.getAttribute('aria-pressed')).toBe('false');
+
+    const chart = element.querySelector<SVGSVGElement>('.about-plot svg');
+    if (!chart) {
+      throw new Error('About plot was not rendered.');
+    }
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 520, 180));
+    chart.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 120, clientY: 40 }));
+    fixture.detectChanges();
+    expect(element.querySelector('.about-plot-cursor')).not.toBeNull();
+
+    const eyeReadout = normalizedText(element.querySelector('.eye-readout'));
+    expect(eyeReadout).toContain('pupil:u');
+    expect(eyeReadout).toContain('pupil:v');
+    expect(eyeReadout).toContain('lid:');
+
+    const wormToggle = element.querySelector<HTMLButtonElement>('.worm-toggle');
+    expect(wormToggle?.getAttribute('aria-pressed')).toBe('false');
+    wormToggle?.click();
+    fixture.detectChanges();
+    expect(wormToggle?.getAttribute('aria-pressed')).toBe('true');
+    expect(wormToggle?.textContent?.trim()).toBe('sleep');
+
+    fixture.destroy();
+  });
+
+  it('surfaces GitHub API failures and exposes a retry action', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 403, statusText: 'Forbidden' })));
+    const { fixture, element } = createWorkspace();
+    const profileDeadline = Date.now() + 2000;
+    while (!element.querySelector('.about-github-stats .stats-retry') && Date.now() < profileDeadline) {
+      fixture.detectChanges();
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 10));
+    }
+
+    expect(normalizedText(element.querySelector('.about-github-stats'))).toContain('GitHub API request failed (403 Forbidden).');
+    expect(element.querySelector('.about-github-stats .stats-retry')).not.toBeNull();
+
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    const repositoryDeadline = Date.now() + 2000;
+    while (!element.querySelector('.project-github-stats .stats-retry') && Date.now() < repositoryDeadline) {
+      fixture.detectChanges();
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 10));
+    }
+
+    expect(normalizedText(element.querySelector('.project-github-stats'))).toContain('GitHub API request failed (403 Forbidden).');
+    expect(element.querySelector('.project-github-stats .stats-retry')).not.toBeNull();
     fixture.destroy();
   });
 
@@ -157,7 +268,7 @@ describe('App workspace interactions', () => {
     expect(normalizedText(element.querySelector('.terminal-output'))).toContain('Lorekeeper');
     expect(normalizedText(element.querySelector('.buffer'))).toContain('preview: 3 previews');
     expect(element.querySelector('.buffer a')?.getAttribute('href')).toBe('https://github.com/shokomori/Lorekeeper');
-    expect(element.querySelectorAll('.buffer a').length).toBe(2);
+    expect(element.querySelectorAll('.terminal-output a').length).toBe(2);
     expect(element.querySelector('.wheel-item[aria-label="Lorekeeper"] img')?.getAttribute('src')).toBe(
       'previews/lorekeeper-landing-cover.jpg',
     );

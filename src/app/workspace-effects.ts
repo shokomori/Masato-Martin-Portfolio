@@ -82,12 +82,13 @@ type WorkspaceEffectOptions = {
 type Point = { x: number; y: number };
 type EyeDemo = {
   core: {
-    st: { px: number; py: number };
+    st: { px: number; py: number; open: number };
     setTarget(x: number, y: number): void;
   };
   blink(): void;
 };
 type EyeDemoWindow = Window & { __eye?: EyeDemo };
+export type EyeReadout = { u: number; v: number; open: number };
 type SpringPoint = Point & { vx: number; vy: number; initialized: boolean };
 type SpringValue = { value: number; velocity: number; initialized: boolean };
 type Palette = { bg: string; ink: string; dim: string; accent: string; line: string; chrome: string };
@@ -246,6 +247,15 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
   let debug = new URLSearchParams(window.location.search).get('debug') === 'desk';
   let debugInfo = { burst: 0, queue: 0, autoTyping: false };
   let eyeDemo: EyeDemo | null = null;
+  let wormAwake = false;
+  let wormLastInputAt = -Infinity;
+  const wormSegments: SpringPoint[] = Array.from({ length: 18 }, () => ({
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    initialized: false,
+  }));
 
   function createHand() {
     const springBox = () => ({ left: valueSpring(), top: valueSpring(), right: valueSpring(), bottom: valueSpring() });
@@ -394,7 +404,7 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
     elapsed += dt;
     if (timestamp - burstStart > WORKSPACE_EFFECTS_CONFIG.grabWindowMs) burstDistance = 0;
     palette = readPalette();
-    drawTrackingLine(timestamp);
+    drawTrackingLine(timestamp, dt);
     if (window.innerWidth > 700 && deskSize.width > 0 && deskSize.height > 0) {
       drawDesk(timestamp, dt);
     }
@@ -406,7 +416,8 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
       rightState === 'TO_MOUSE' ||
       rightState === 'TO_KEYS' ||
       Math.abs(hands.left.wrist.vx) + Math.abs(hands.left.wrist.vy) > 0.1 ||
-      Math.abs(hands.right.wrist.vx) + Math.abs(hands.right.wrist.vy) > 0.1;
+      Math.abs(hands.right.wrist.vx) + Math.abs(hands.right.wrist.vy) > 0.1 ||
+      (wormAwake && !media.matches);
     if (animating) frame = window.requestAnimationFrame(draw);
   }
 
@@ -448,9 +459,13 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
     requestFrame();
   }
 
-  function drawTrackingLine(timestamp: number) {
+  function drawTrackingLine(timestamp: number, deltaTime: number) {
     const context = canvasContext(overlay, overlaySize);
-    if (!context || media.matches || window.innerWidth <= 700) return;
+    if (!context) return;
+    if (wormAwake) {
+      drawWorm(context, timestamp, deltaTime);
+    }
+    if (media.matches || window.innerWidth <= 700) return;
     const innerEye = eyeFrame.contentDocument?.getElementById('eye');
     if (!eyeDemo || !innerEye) return;
     const frameBounds = eyeFrame.getBoundingClientRect();
@@ -490,6 +505,60 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
     context.arc(to.x, to.y, 5, 0, Math.PI * 2);
     context.stroke();
     context.globalAlpha = 1;
+  }
+
+  function drawWorm(context: CanvasRenderingContext2D, timestamp: number, deltaTime: number) {
+    const { width, height } = overlaySize;
+    if (!width || !height) return;
+
+    const time = timestamp / 1000;
+    const target = cursorPosition && timestamp - wormLastInputAt < 1800
+      ? cursorPosition
+      : {
+        x: width * (0.5 + Math.sin(time * 0.22) * 0.38),
+        y: height * (0.5 + Math.sin(time * 0.31 + 1.4) * 0.32),
+      };
+    followPoint(wormSegments[0], target, 4.2, deltaTime);
+
+    for (let index = 1; index < wormSegments.length; index++) {
+      const previous = wormSegments[index - 1];
+      const segment = wormSegments[index];
+      const dx = previous.x - segment.x;
+      const dy = previous.y - segment.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const spacing = 9 + (index % 3) * 0.35;
+      followPoint(segment, {
+        x: previous.x - (dx / distance) * spacing,
+        y: previous.y - (dy / distance) * spacing,
+      }, 12, deltaTime);
+    }
+
+    context.save();
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.strokeStyle = palette.accent;
+    context.globalAlpha = 0.22;
+    context.lineWidth = 8;
+    context.beginPath();
+    context.moveTo(wormSegments[0].x, wormSegments[0].y);
+    for (const segment of wormSegments.slice(1)) {
+      context.lineTo(segment.x, segment.y);
+    }
+    context.stroke();
+
+    context.globalAlpha = 0.78;
+    context.lineWidth = 1.25;
+    context.stroke();
+    for (let index = wormSegments.length - 1; index >= 0; index--) {
+      const segment = wormSegments[index];
+      const radius = Math.max(1.1, 3.3 - index * 0.12);
+      context.globalAlpha = 0.72 - (index / wormSegments.length) * 0.36;
+      context.fillStyle = index === 0 ? palette.ink : palette.accent;
+      context.beginPath();
+      context.arc(segment.x, segment.y, radius, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
   }
 
   function geometry() {
@@ -1228,6 +1297,7 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
     setEyeTarget(typingPosition ?? point);
     if (event.isTrusted) {
       const now = performance.now();
+      wormLastInputAt = now;
       if (lastPointer) {
         const distance = Math.hypot(point.x - lastPointer.x, point.y - lastPointer.y);
         if (distance >= 2) {
@@ -1394,6 +1464,16 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
   window.addEventListener('resize', onWindowResize, { passive: true });
   eyeFrame.addEventListener('load', onEyeFrameLoad);
   handsFrame.addEventListener('load', onHandsFrameLoad);
+  const eyeFrameWindow = eyeFrame.contentWindow as EyeDemoWindow | null;
+  if (eyeFrame.contentDocument?.readyState === 'complete' && eyeFrameWindow?.__eye) {
+    onEyeFrameLoad();
+  }
+  if (
+    handsFrame.contentDocument?.readyState === 'complete' &&
+    handsFrame.contentDocument.querySelector('#c')
+  ) {
+    onHandsFrameLoad();
+  }
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerdown', onPointerDown, { passive: true });
   window.addEventListener('pointerup', onPointerUp, { passive: true });
@@ -1464,6 +1544,31 @@ export function createWorkspaceEffects(options: WorkspaceEffectOptions) {
       requestFrame();
     },
     setTypingTarget,
+    getEyeReadout(): EyeReadout | null {
+      const innerEye = eyeFrame.contentDocument?.getElementById('eye');
+      if (!eyeDemo || !innerEye) return null;
+      const bounds = innerEye.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return null;
+      return {
+        u: Number((eyeDemo.core.st.px / bounds.width).toFixed(3)),
+        v: Number((eyeDemo.core.st.py / bounds.height).toFixed(3)),
+        open: Number(eyeDemo.core.st.open.toFixed(2)),
+      };
+    },
+    setWormAwake(active: boolean) {
+      wormAwake = active;
+      if (active) {
+        const origin = cursorPosition ?? { x: overlaySize.width / 2, y: overlaySize.height / 2 };
+        wormSegments.forEach((segment, index) => {
+          segment.x = origin.x - index * 7;
+          segment.y = origin.y;
+          segment.vx = 0;
+          segment.vy = 0;
+          segment.initialized = true;
+        });
+      }
+      requestFrame();
+    },
     destroy() {
       destroyed = true;
       if (frame) window.cancelAnimationFrame(frame);
