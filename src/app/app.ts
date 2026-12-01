@@ -159,6 +159,14 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly terminalEntries = signal<TerminalEntry[]>([]);
   protected readonly projectData: PortfolioProject[] = [
     {
+      id: 'about-me',
+      title: 'ABOUT ME',
+      path: '~/About',
+      description: 'A personal introduction to the person behind the work.',
+      language: 'PERSONAL',
+      previews: [],
+    },
+    {
       id: 'lorekeeper',
       title: 'Lorekeeper',
       path: '~/Projects/lorekeeper',
@@ -194,7 +202,7 @@ export class App implements AfterViewInit, OnDestroy {
       description: 'A presentation project centered on a Tekken pitch deck.',
       language: 'HTML',
       repositoryUrl: 'https://github.com/shokomori/Tekken-Pitch-Deck',
-      liveUrl: 'https://shokomori.github.io/Tekken-Pitch-Deck/',
+      liveUrl: 'https://pampangapowerhouse.com/',
       previews: [
         {
           src: 'previews/tekken-pitch-deck.png',
@@ -395,6 +403,7 @@ export class App implements AfterViewInit, OnDestroy {
       ],
     },
   ];
+  protected readonly portfolioProjectCount = this.projectData.filter((project) => project.id !== 'about-me').length;
 
   protected readonly selectedProjectIndex = signal(0);
   protected readonly selectedProject = signal<PortfolioProject>(this.projectData[0]);
@@ -540,7 +549,7 @@ export class App implements AfterViewInit, OnDestroy {
   private readonly introCommand = ':e ~/Projects/lorekeeper';
   protected readonly introMessages = [
     'session ........ ready',
-    `projects ....... ${this.projectData.length} indexed`,
+    `projects ....... ${this.portfolioProjectCount} indexed`,
     'input .......... armed',
   ];
   private terminalDraft = '';
@@ -852,6 +861,10 @@ export class App implements AfterViewInit, OnDestroy {
     return this.selectedProject().previews;
   }
 
+  protected isAboutMe(): boolean {
+    return this.selectedProject().id === 'about-me';
+  }
+
   protected getActiveProjectPreview(): ProjectPreview | null {
     const previews = this.getActiveProjectPreviews();
     return previews[this.previewIndex()] ?? previews[0] ?? null;
@@ -1040,7 +1053,10 @@ export class App implements AfterViewInit, OnDestroy {
         }
       });
     }
-    this.typeTerminalEntries(this.getProjectTerminalEntries(project), true);
+    this.typeTerminalEntries(
+      project.id === 'about-me' ? [] : this.getProjectTerminalEntries(project),
+      true,
+    );
   }
 
   protected navigateProject(direction: number, moveFocus = false): void {
@@ -1423,7 +1439,7 @@ export class App implements AfterViewInit, OnDestroy {
       }
       return [{
         kind: 'output',
-        text: `Masato Martin\nprojects ${this.projectData.length}\ngithub github.com/shokomori`,
+        text: `Masato Martin\nprojects ${this.portfolioProjectCount}\ngithub github.com/shokomori`,
       }];
     }
     if (normalizedCommand === 'pwd') {
@@ -1438,7 +1454,10 @@ export class App implements AfterViewInit, OnDestroy {
       }
       return [{
         kind: 'output',
-        text: this.projectData.map((project) => `${project.id}/`).join('  '),
+        text: this.projectData
+          .filter((project) => project.id !== 'about-me')
+          .map((project) => `${project.id}/`)
+          .join('  '),
       }];
     }
     if (normalizedCommand === ':e') {
@@ -1908,7 +1927,10 @@ export class App implements AfterViewInit, OnDestroy {
     }
     this.introStage.set('complete');
     this.introActive.set(false);
-    this.typeTerminalEntries(this.getProjectTerminalEntries(this.selectedProject()), true);
+    this.typeTerminalEntries(
+      this.isAboutMe() ? [] : this.getProjectTerminalEntries(this.selectedProject()),
+      true,
+    );
   }
 
   private isEditableTarget(target: EventTarget | null): boolean {

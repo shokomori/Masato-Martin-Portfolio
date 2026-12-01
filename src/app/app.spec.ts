@@ -74,10 +74,11 @@ describe('App workspace interactions', () => {
     return input;
   }
 
-  it('hands off from the one-time terminal intro and never replays on project or theme changes', async () => {
+  it('keeps the existing splash and opens ABOUT ME as the internal landing view', async () => {
     window.sessionStorage.removeItem('masato-portfolio-intro-seen');
     window.history.replaceState(null, '', window.location.pathname);
     const { fixture, element } = createWorkspace();
+    const landingPath = window.location.pathname;
 
     expect(element.querySelector('.portfolio-intro')?.getAttribute('data-stage')).toBe('monogram');
     expect(element.querySelector('main.stage')?.hasAttribute('inert')).toBe(true);
@@ -86,6 +87,9 @@ describe('App workspace interactions', () => {
     fixture.detectChanges();
     expect(element.querySelector('.portfolio-intro')).toBeNull();
     expect(element.querySelector('main.stage')?.hasAttribute('inert')).toBe(false);
+    expect(selectedProject(element)).toBe('ABOUT ME');
+    expect(normalizedText(element.querySelector('.about-panel'))).toContain("Hello, I'm Masato Martin.");
+    expect(normalizedText(element.querySelector('.about-panel'))).toContain('Somewhere between code and creativity');
 
     element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="VoxFilter"]')?.click();
     element.querySelector<HTMLButtonElement>('.theme-option[data-theme="violet"]')?.click();
@@ -93,6 +97,13 @@ describe('App workspace interactions', () => {
     expect(selectedProject(element)).toBe('VoxFilter');
     expect(element.getAttribute('data-theme')).toBe('violet');
     expect(element.querySelector('.portfolio-intro')).toBeNull();
+
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="ABOUT ME"]')?.click();
+    fixture.detectChanges();
+    expect(selectedProject(element)).toBe('ABOUT ME');
+    expect(element.querySelector('.about-link-list a[href="https://github.com/shokomori"]')).not.toBeNull();
+    expect(element.querySelector('.about-link-list button')?.textContent).toContain('curriculum vitae');
+    expect(window.location.pathname).toBe(landingPath);
 
     fixture.destroy();
   });
@@ -115,25 +126,32 @@ describe('App workspace interactions', () => {
     fixture.destroy();
   });
 
-  it('completes the intro automatically and starts the existing project terminal typing', async () => {
+  it('completes the existing splash and leaves ABOUT ME selected', async () => {
     window.sessionStorage.removeItem('masato-portfolio-intro-seen');
     window.history.replaceState(null, '', window.location.pathname);
     const { fixture, element } = createWorkspace();
 
-    await waitForTerminalText(fixture, 'preview: 3 previews', 8000);
+    const deadline = Date.now() + 8000;
+    while (element.querySelector('.portfolio-intro') && Date.now() < deadline) {
+      fixture.detectChanges();
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 25));
+    }
     fixture.detectChanges();
     expect(element.querySelector('.portfolio-intro')).toBeNull();
     expect(element.querySelector('main.stage')?.hasAttribute('inert')).toBe(false);
-    expect(normalizedText(element.querySelector('.terminal-output'))).toContain('Lorekeeper');
+    expect(selectedProject(element)).toBe('ABOUT ME');
+    expect(element.querySelector('.about-panel')).not.toBeNull();
     fixture.destroy();
   }, 12000);
 
   it('renders the data-driven workspace with real Lorekeeper screenshots', async () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     await waitForTerminalText(fixture, 'preview: 3 previews');
     fixture.detectChanges();
 
-    expect(element.querySelectorAll('.wheel-item').length).toBe(13);
+    expect(element.querySelectorAll('.wheel-item').length).toBe(14);
     expect(selectedProject(element)).toBe('Lorekeeper');
     expect(normalizedText(element.querySelector('.winbar'))).toBe('fish — ~/Projects/lorekeeper');
     expect(normalizedText(element.querySelector('.terminal-output'))).toContain('Lorekeeper');
@@ -154,6 +172,8 @@ describe('App workspace interactions', () => {
 
   it('crossfades between genuine screenshots and opens the selected image in the large viewer', async () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     await waitForTerminalText(fixture, 'preview: 3 previews');
     fixture.detectChanges();
 
@@ -199,9 +219,12 @@ describe('App workspace interactions', () => {
 
   it('provides a visual preview for every listed project', async () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     await waitForTerminalText(fixture, 'preview: 3 previews');
 
-    const projects = Array.from(element.querySelectorAll<HTMLButtonElement>('.wheel-item'));
+    const projects = Array.from(element.querySelectorAll<HTMLButtonElement>('.wheel-item'))
+      .filter((project) => project.getAttribute('aria-label') !== 'ABOUT ME');
     expect(projects).toHaveLength(13);
 
     for (const project of projects) {
@@ -219,6 +242,8 @@ describe('App workspace interactions', () => {
 
   it('tracks pointer position over a preview and clears the effect on leave', () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     const frame = element.querySelector<HTMLButtonElement>('.shot .frame');
     if (!frame) {
       throw new Error('Project preview frame was not rendered.');
@@ -427,7 +452,8 @@ describe('App workspace interactions', () => {
     wheel.focus();
     wheel.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }));
     fixture.detectChanges();
-    expect(selectedProject(element)).toBe('Lorekeeper');
+    expect(selectedProject(element)).toBe('ABOUT ME');
+    expect(element.querySelector('.about-panel')).not.toBeNull();
 
     fixture.destroy();
   });
@@ -448,13 +474,15 @@ describe('App workspace interactions', () => {
 
     pane.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     fixture.detectChanges();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Lorekeeper');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('ABOUT ME');
 
     fixture.destroy();
   });
 
   it('coalesces trackpad deltas and ignores extra wheel events during the short transition lock', () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     const wheel = element.querySelector<HTMLElement>('.wheel');
     if (!wheel) {
       throw new Error('Project wheel was not rendered.');
@@ -473,6 +501,8 @@ describe('App workspace interactions', () => {
 
   it('keeps terminal typing and browser Tab behavior separate from project shortcuts', () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     const input = element.querySelector<HTMLInputElement>('#workspace-command');
     if (!input) {
       throw new Error('Terminal input was not rendered.');
@@ -497,6 +527,8 @@ describe('App workspace interactions', () => {
 
   it('navigates command history with the terminal arrow keys', () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     const input = element.querySelector<HTMLInputElement>('#workspace-command');
     if (!input) {
       throw new Error('Terminal input was not rendered.');
@@ -518,6 +550,8 @@ describe('App workspace interactions', () => {
 
   it('echoes submitted commands as their own terminal lines', async () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     runCommand(element, 'whoami');
     await waitForTerminalText(fixture, 'GitHub: shokomori');
     fixture.detectChanges();
@@ -533,6 +567,8 @@ describe('App workspace interactions', () => {
 
   it('opens the terminal command input with the colon shortcut from the workspace', () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
     const input = element.querySelector<HTMLInputElement>('#workspace-command');
     if (!input) {
       throw new Error('Terminal input was not rendered.');
@@ -561,6 +597,8 @@ describe('App workspace interactions', () => {
 
   it('runs the reference-style workspace commands using portfolio data', async () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
 
     const commands: Array<[string, string]> = [
       ['help', ':e <project-path>'],
@@ -618,6 +656,8 @@ describe('App workspace interactions', () => {
 
   it('reveals generated terminal output progressively without delaying the next command', async () => {
     const { fixture, element } = createWorkspace();
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
 
     runCommand(element, 'whoami');
     fixture.detectChanges();

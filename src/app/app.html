@@ -74,7 +74,7 @@
       id="tree"
       #wheelHost
       role="listbox"
-      aria-label="Projects and workspace"
+      aria-label="Portfolio navigation"
       [attr.aria-activedescendant]="'project-option-' + selectedProject().id"
       tabindex="0"
       (focusin)="focusWheel()"
@@ -109,8 +109,13 @@
               <img [src]="preview.src" alt="" draggable="false" />
             } @else {
               <span class="wheel-preview" aria-hidden="true">
-                <span>{{ project.language }}</span>
-                <span>{{ project.id }}</span>
+                @if (project.id === 'about-me') {
+                  <span>PERSONAL NOTE</span>
+                  <span>01 / 01</span>
+                } @else {
+                  <span>{{ project.language }}</span>
+                  <span>{{ project.id }}</span>
+                }
               </span>
             }
             <span class="wheel-cap">{{ project.title }}</span>
@@ -123,10 +128,73 @@
       </div>
     </nav>
 
-    <div class="pane" aria-live="polite">
+    <div class="pane" [class.is-about-me]="isAboutMe()" aria-live="polite">
       <div class="winbar">fish — {{ workspacePath() }}</div>
 
       <div class="buffer" #projectPane tabindex="0" aria-label="Project details" (focus)="focusProjectPane()">
+        @if (isAboutMe()) {
+          <article class="about-panel" aria-labelledby="about-title">
+            <header class="about-head">
+              <div>
+                <p class="about-kicker">MASATO / PROFILE INDEX <span>01 — ABOUT</span></p>
+                <h1 id="about-title">Hello, I'm Masato Martin.</h1>
+              </div>
+              <span class="about-head-mark" aria-hidden="true">MM</span>
+            </header>
+
+            <div class="about-dossier">
+              <figure class="about-plot">
+                <figcaption><span>FIELD / CURIOSITY</span><span>CODE × CREATIVITY</span></figcaption>
+                <svg viewBox="0 0 520 180" role="img" aria-labelledby="about-plot-title about-plot-description">
+                  <title id="about-plot-title">A study in ideas meeting each other</title>
+                  <desc id="about-plot-description">Three original flowing lines cross over a quiet grid, representing technology, creativity, and human experience.</desc>
+                  <path class="about-plot-grid" d="M0 30H520M0 75H520M0 120H520M0 165H520M40 0V180M150 0V180M260 0V180M370 0V180M480 0V180" />
+                  <path class="about-plot-line is-technology" d="M0 125C45 125 48 52 96 52S151 145 199 145 248 38 298 38 345 106 397 106 454 58 520 58" />
+                  <path class="about-plot-line is-creativity" d="M0 82C38 82 62 126 102 126S160 65 204 65 253 113 296 113 352 45 399 45 464 130 520 130" />
+                  <path class="about-plot-line is-experience" d="M0 153C52 153 53 99 104 99S158 32 208 32 263 151 312 151 361 91 412 91 469 20 520 20" />
+                  <circle class="about-plot-node" cx="260" cy="91" r="4" />
+                </svg>
+                <div class="about-plot-legend"><span>technology</span><span>creativity</span><span>people</span></div>
+              </figure>
+
+              <dl class="about-facts">
+                <div><dt>STUDYING</dt><dd>B.S. COMPUTER SCIENCE</dd></div>
+                <div><dt>BASED AT</dt><dd>HOLY ANGEL UNIVERSITY</dd></div>
+                <div><dt>BUILT SO FAR</dt><dd>{{ portfolioProjectCount }} PROJECTS</dd></div>
+                <div><dt>ALWAYS SEEKING</dt><dd>THE HUMAN DETAIL</dd></div>
+              </dl>
+            </div>
+
+            <section class="about-terminal" aria-label="Personal introduction">
+              <div class="about-output-block">
+                <p class="about-command">masato@portfolio ~ <span>› whoami</span></p>
+                <div class="about-copy">
+                  <p>A computer science student, designer, and curious mind interested in the intersection of technology, creativity, and human experiences.</p>
+                  <p>I enjoy building things, exploring ideas, experimenting with design, and finding meaning in the little details that make something worth remembering.</p>
+                  <p>Somewhere between code and creativity, I'm still figuring things out — and that's probably the most interesting part.</p>
+                </div>
+              </div>
+
+              <div class="about-output-block about-snapshot">
+                <p class="about-command">masato@portfolio ~ <span>› fetch masato</span></p>
+                <dl>
+                  <div><dt>education</dt><dd>B.S. Computer Science · Holy Angel University</dd></div>
+                  <div><dt>community</dt><dd>Build with AI Hackathon · Champion, 2025</dd></div>
+                  <div><dt>curiosity</dt><dd>Full-stack · cloud · AI · thoughtful interfaces</dd></div>
+                </dl>
+              </div>
+
+              <div class="about-output-block about-links">
+                <p class="about-command">masato@portfolio ~ <span>› ls links/</span></p>
+                <div class="about-link-list">
+                  <a href="https://github.com/shokomori" target="_blank" rel="noopener noreferrer">github ↗</a>
+                  <button type="button" (click)="openCv($event)">curriculum vitae ↗</button>
+                </div>
+              </div>
+            </section>
+            <p class="about-signoff"><span></span> STILL IN THE MAKING</p>
+          </article>
+        } @else {
         <section class="terminal-shell" aria-label="Workspace terminal">
           <div class="terminal-pane">
             <div class="terminal-bar">
@@ -217,6 +285,7 @@
             aria-label="Project terminal input"
           />
         </label>
+        }
       </div>
 
       <div class="eye-host" #eyeHost aria-hidden="true">
@@ -232,7 +301,7 @@
     </p>
 
     <div class="bar-state">
-      <p class="col"><span class="label">PROJECTS</span><span class="value">{{ projectData.length }}</span></p>
+      <p class="col"><span class="label">PROJECTS</span><span class="value">{{ portfolioProjectCount }}</span></p>
       <p class="col"><span class="label">ACTIVE</span><span class="value">{{ selectedProject().title }}</span></p>
       <p class="col"><span class="label">EYE</span><span class="value">tracking</span></p>
       <p class="col"><span class="label">MODE</span><span class="value">{{ focusMode() }}</span></p>
