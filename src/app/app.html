@@ -350,7 +350,8 @@
                     [alt]="index === previewIndex() ? image.alt : ''"
                     [class.is-current]="index === previewIndex()"
                     [class.is-contained]="image.fit === 'contain'"
-                    loading="lazy"
+                    [attr.loading]="index === previewIndex() ? 'eager' : 'lazy'"
+                    [attr.fetchpriority]="index === previewIndex() ? 'high' : 'auto'"
                     decoding="async"
                   />
                 }

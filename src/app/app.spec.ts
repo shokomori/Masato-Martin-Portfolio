@@ -281,6 +281,27 @@ describe('App workspace interactions', () => {
     fixture.destroy();
   }, 15000);
 
+  it('eagerly loads the selected project preview when navigating the wheel', () => {
+    const { fixture, element } = createWorkspace();
+    const wheel = element.querySelector<HTMLElement>('.wheel');
+    if (!wheel) {
+      throw new Error('Project wheel was not rendered.');
+    }
+
+    element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();
+    fixture.detectChanges();
+    const currentPreview = element.querySelector<HTMLImageElement>('.shot .frame img.is-current');
+    expect(currentPreview?.getAttribute('loading')).toBe('eager');
+    expect(currentPreview?.getAttribute('fetchpriority')).toBe('high');
+
+    wheel.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    expect(selectedProject(element)).toBe('Tekken Pitch Deck');
+    expect(element.querySelector<HTMLImageElement>('.shot .frame img.is-current')?.getAttribute('loading')).toBe('eager');
+    fixture.destroy();
+  });
+
   it('crossfades between genuine screenshots and opens the selected image in the large viewer', async () => {
     const { fixture, element } = createWorkspace();
     element.querySelector<HTMLButtonElement>('.wheel-item[aria-label="Lorekeeper"]')?.click();

@@ -1404,7 +1404,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.wheelUnlockTimer = window.setTimeout(() => {
       this.wheelLocked = false;
       this.wheelUnlockTimer = null;
-    }, 180);
+    }, 120);
   }
 
   protected onWheelPointerDown(event: PointerEvent): void {
@@ -1821,7 +1821,7 @@ export class App implements AfterViewInit, OnDestroy {
       this.wheelPosition,
       this.wheelVelocity,
       this.wheelTargetPosition,
-      10,
+      16,
       deltaTime,
     );
     this.wheelVelocity = velocity;
